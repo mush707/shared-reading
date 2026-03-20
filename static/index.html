@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>共读 — 和 Claude 一起读书</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAF6F0; --paper: #FFFDF9; --ink: #2C2420; --ink-light: #6B5E55;
+  --accent: #C4846C; --divider: #E8E0D6; --hover: #F5EDE4;
+  --pink: #F2D1D9; --pink-border: #E8A0B0; --pink-text: #8B3A50;
+  --blue: #D6E5F5; --blue-border: #9BB8D8; --blue-text: #2A4F76;
+  --success: #4A7C59; --success-bg: #E8F0E4;
+  --btn-bg: #2C2420; --btn-text: #FAF6F0;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--ink); font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif; -webkit-font-smoothing: antialiased; }
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--divider); border-radius: 3px; }
+button { font-family: inherit; cursor: pointer; }
+textarea { font-family: inherit; }
+input[type="file"] { display: none; }
+
+/* ── toast ── */
+.toast {
+  position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 999;
+  padding: 10px 20px; border-radius: 10px; font-size: 13px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  animation: fadeIn .3s ease;
+}
+.toast-ok { background: var(--success-bg); color: var(--success); }
+.toast-err { background: #FDEAEA; color: #944; }
+@keyframes fadeIn { from { opacity:0; transform:translateX(-50%) translateY(-8px); } to { opacity:1; transform:translateX(-50%) translateY(0); } }
+
+/* ── shared buttons ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 20px; border-radius: 10px; border: none;
+  font-size: 14px; font-weight: 500; transition: opacity .2s;
+}
+.btn:hover { opacity: .85; }
+.btn-primary { background: var(--btn-bg); color: var(--btn-text); }
+.btn-outline { background: transparent; border: 1.5px solid var(--accent); color: var(--accent); }
+.btn-outline:hover { background: var(--accent); color: #fff; }
+.btn-outline-green { background: transparent; border: 1.5px solid var(--success); color: var(--success); }
+.btn-outline-green:hover { background: var(--success); color: #fff; }
+.btn-sm { padding: 8px 16px; font-size: 13px; border-radius: 8px; }
+
+/* ── library ── */
+.book-card {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; background: var(--paper); border-radius: 12px;
+  border: 1px solid var(--divider); cursor: pointer; transition: all .2s;
+}
+.book-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+.tag-weread { background: var(--success-bg); color: var(--success); }
+.tag-highlight { background: var(--success-bg); color: var(--success); }
+.delete-btn {
+  background: none; border: none; color: var(--ink-light); padding: 4px;
+  opacity: .4; transition: opacity .2s;
+}
+.delete-btn:hover { opacity: 1; }
+
+/* ── reader layout ── */
+.reader-wrap { display: flex; flex-direction: column; min-height: 100vh; }
+.reader-header {
+  padding: 10px 20px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--divider); background: var(--paper); flex-shrink: 0;
+}
+.reader-body { flex: 1; display: flex; overflow: hidden; }
+.reader-main { flex: 1; overflow-y: auto; padding: 36px 8%; transition: max-width .3s ease; }
+.reader-main.sidebar-open { max-width: calc(100% - 360px); }
+
+/* ── paragraphs ── */
+.para {
+  position: relative; padding: 12px 20px; margin-bottom: 8px; border-radius: 8px;
+  border-left: 3px solid transparent; cursor: pointer; transition: all .2s;
+}
+.para:hover { background: rgba(245,237,228,.53); }
+.para.active { border-left-color: var(--accent); background: var(--hover); }
+.para.has-notes { border-left-color: var(--divider); }
+.para.active.has-notes { border-left-color: var(--accent); }
+.para-heading { font-size: 22px; font-weight: 700; letter-spacing: 2px; margin-bottom: 24px; }
+.para-text { font-size: 16px; line-height: 2; text-indent: 2em; }
+.para-indicator {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 4px;
+  color: var(--ink-light); font-size: 11px; opacity: .6;
+}
+
+/* ── sidebar ── */
+.sidebar {
+  width: 360px; border-left: 1px solid var(--divider); background: var(--paper);
+  display: flex; flex-direction: column; flex-shrink: 0; overflow: hidden;
+}
+.sidebar-header {
+  padding: 14px 18px; border-bottom: 1px solid var(--divider);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.sidebar-preview {
+  padding: 14px 18px; border-bottom: 1px solid var(--divider);
+  background: rgba(245,237,228,.4); font-size: 13px; line-height: 1.8; color: var(--ink-light);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.sidebar-notes { flex: 1; overflow-y: auto; padding: 14px 18px; }
+.sidebar-input { padding: 12px 18px; border-top: 1px solid var(--divider); background: var(--paper); }
+
+/* ── annotation bubbles ── */
+.note {
+  padding: 10px 14px; margin-bottom: 10px; border-radius: 10px;
+}
+.note-user { background: var(--pink); border: 1px solid var(--pink-border); }
+.note-claude { background: var(--blue); border: 1px solid var(--blue-border); }
+.note-user .note-author, .note-user .note-time, .note-user .note-body { color: var(--pink-text); }
+.note-claude .note-author, .note-claude .note-time, .note-claude .note-body { color: var(--blue-text); }
+.note-author { font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.note-time { font-size: 10px; opacity: .6; }
+.note-body { font-size: 13px; line-height: 1.8; margin-top: 6px; }
+.note-highlight {
+  font-size: 12px; line-height: 1.6; opacity: .7; margin-bottom: 6px;
+  padding-left: 8px; font-style: italic;
+}
+.note-highlight-user { border-left: 2px solid var(--pink-border); }
+.note-highlight-claude { border-left: 2px solid var(--blue-border); }
+
+/* ── input area ── */
+.note-textarea {
+  width: 100%; resize: none; padding: 10px 12px; margin-bottom: 8px;
+  border-radius: 10px; border: 1.5px solid var(--divider);
+  font-size: 13px; line-height: 1.6; color: var(--ink); background: var(--bg); outline: none;
+}
+.note-textarea:focus { border-color: var(--accent); }
+.action-btn {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 9px 0; border-radius: 8px; border: none;
+  color: #fff; font-size: 13px; font-weight: 500; transition: all .2s;
+}
+.action-btn.pink { background: var(--pink-border); }
+.action-btn.pink:disabled { background: var(--divider); }
+.action-btn.blue { background: var(--blue-border); }
+.action-btn.blue:disabled { background: var(--divider); }
+
+/* ── pagination ── */
+.pager { display: flex; justify-content: center; align-items: center; gap: 24px; margin-top: 40px; padding-bottom: 20px; }
+.page-btn {
+  display: flex; align-items: center; gap: 6px;
+  background: none; border: 1px solid var(--divider); border-radius: 8px;
+  padding: 8px 16px; font-size: 13px; transition: all .2s; color: var(--ink);
+}
+.page-btn:disabled { color: var(--divider); cursor: default; }
+
+/* ── mobile ── */
+@media (max-width: 768px) {
+  .reader-main { padding: 24px 5% !important; }
+  .reader-main.sidebar-open { max-width: 100% !important; display: none; }
+  .sidebar { width: 100%; }
+  .para-text { font-size: 15px; }
+}
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<script>
+const API = '';  // same origin, no prefix needed
+const PER_PAGE = 6;
+let state = {
+  view: 'library', books: [], currentBook: null,
+  pageData: null, page: 0, activePara: null,
+  inputText: '', claudeLoading: false, loading: false,
+};
+
+// ── helpers ──
+const $ = (s, p) => (p||document).querySelector(s);
+const $$ = (s, p) => [...(p||document).querySelectorAll(s)];
+
+async function api(path, opts = {}) {
+  const res = await fetch(`${API}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...opts.headers },
+    ...opts,
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
+async function apiUpload(path, file) {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API}${path}`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`Upload ${res.status}`);
+  return res.json();
+}
+
+function showToast(msg, type = 'ok') {
+  const old = $('.toast'); if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ── SVG icons (inline) ──
+const icons = {
+  book: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
+  plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+  chevL: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+  chevR: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  send: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+  sparkle: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>',
+  msg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  weread: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12h6M12 9v6"/><circle cx="12" cy="12" r="9"/></svg>',
+};
+
+// ══════════════════════════════════════
+// RENDER
+// ══════════════════════════════════════
+
+function render() {
+  const app = $('#app');
+  if (state.view === 'library') {
+    app.innerHTML = renderLibrary();
+    bindLibrary();
+  } else {
+    app.innerHTML = renderReader();
+    bindReader();
+  }
+}
+
+// ── Library ──
+function renderLibrary() {
+  const bookList = state.books.length === 0
+    ? `<div style="text-align:center;padding:60px 0">
+        <div style="font-size:40px;margin-bottom:16px;opacity:.2">📚</div>
+        <p style="color:var(--ink-light);font-size:14px">书架还是空的。上传一本 TXT 小说，或导入微信读书笔记开始共读吧。</p>
+      </div>`
+    : state.books.map(b => `
+      <div class="book-card" data-id="${b.id}">
+        <div style="flex:1">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:16px;font-weight:600">${esc(b.title)}</span>
+            ${b.source === 'weread' ? '<span class="tag tag-weread">微信读书</span>' : ''}
+          </div>
+          ${b.author ? `<div style="font-size:12px;color:var(--ink-light);margin-top:2px">${esc(b.author)}</div>` : ''}
+          <div style="display:flex;gap:16px;margin-top:6px;font-size:12px;color:var(--ink-light)">
+            ${b.total_paragraphs > 0 ? `<span>${b.total_paragraphs} 段</span>` : ''}
+            ${b.annotation_count > 0 ? `<span>${b.annotation_count} 条批注</span>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="delete-btn" data-del="${b.id}" title="删除">${icons.trash}</button>
+          <span style="color:var(--ink-light)">${icons.chevR}</span>
+        </div>
+      </div>
+    `).join('');
+
+  return `
+    <div style="max-width:720px;margin:0 auto;padding:24px 24px 40px">
+      <header style="margin-bottom:28px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+          <span style="color:var(--accent)">${icons.book}</span>
+          <h1 style="font-size:24px;font-weight:600;letter-spacing:2px">共读</h1>
+        </div>
+        <p style="font-size:13px;color:var(--ink-light);letter-spacing:.5px">和 Claude 一起在字里行间对话</p>
+      </header>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:28px">
+        <button class="btn btn-primary" id="btn-upload-txt">${icons.plus} 上传小说 (TXT)</button>
+        <button class="btn btn-outline-green" id="btn-import-weread">${icons.weread} 导入微信读书笔记</button>
+      </div>
+      <input type="file" id="file-txt" accept=".txt,.text,.md">
+      <input type="file" id="file-weread" accept=".md,.markdown,.txt">
+      <div style="display:flex;flex-direction:column;gap:10px">${bookList}</div>
+      <div style="text-align:center;margin-top:24px">
+        <span style="font-size:11px;color:var(--ink-light);opacity:.5">后端已连接 · API 文档：<a href="/docs" style="color:var(--ink-light)">/docs</a></span>
+      </div>
+    </div>`;
+}
+
+function bindLibrary() {
+  $('#btn-upload-txt').onclick = () => $('#file-txt').click();
+  $('#btn-import-weread').onclick = () => $('#file-weread').click();
+  $('#file-txt').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const r = await apiUpload('/api/import/txt', f);
+      showToast(`《${r.title}》已导入，共 ${r.total_paragraphs} 段`);
+      await loadBooks(); render();
+    } catch (err) { showToast('上传失败: ' + err.message, 'err'); }
+    e.target.value = '';
+  };
+  $('#file-weread').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const r = await apiUpload('/api/import/weread', f);
+      showToast(`《${r.title}》笔记已导入，${r.imported_annotations} 条批注`);
+      await loadBooks(); render();
+    } catch (err) { showToast('导入失败: ' + err.message, 'err'); }
+    e.target.value = '';
+  };
+  $$('.book-card').forEach(card => {
+    card.onclick = () => {
+      const id = +card.dataset.id;
+      state.currentBook = state.books.find(b => b.id === id);
+      state.view = 'reader';
+      loadPage(id, state.currentBook.last_read_page || 0);
+    };
+  });
+  $$('[data-del]').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm('确定删除这本书和所有批注吗？')) return;
+      try {
+        await api(`/api/books/${btn.dataset.del}`, { method: 'DELETE' });
+        showToast('已删除');
+        await loadBooks(); render();
+      } catch { showToast('删除失败', 'err'); }
+    };
+  });
+}
+
+// ── Reader ──
+function renderReader() {
+  const b = state.currentBook;
+  const pd = state.pageData;
+  if (!pd) return '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;color:var(--ink-light)">加载中…</div>';
+
+  const parasHTML = pd.paragraphs.map((p, i) => {
+    const isActive = state.activePara === i;
+    const hasNotes = p.annotations.length > 0;
+    const isTitle = p.is_heading || (p.content.length < 20 && i === 0 && !p.content.includes('。'));
+    const cls = `para${isActive ? ' active' : ''}${hasNotes && !isActive ? ' has-notes' : ''}${isTitle ? ' para-heading' : ''}`;
+    const hasHighlight = p.annotations.some(a => a.highlight);
+    const indicatorHTML = hasNotes && !isActive
+      ? `${hasHighlight ? '<span class="tag tag-highlight" style="position:absolute;right:8px;top:8px">划线</span>' : ''}
+         <span class="para-indicator">${icons.msg} ${p.annotations.length}</span>`
+      : '';
+
+    return `<div class="${cls}" data-pidx="${i}">
+      ${isTitle
+        ? `<span style="font-size:22px;font-weight:700;letter-spacing:2px">${esc(p.content)}</span>`
+        : `<p class="para-text">${esc(p.content)}</p>`
+      }${indicatorHTML}
+    </div>`;
+  }).join('');
+
+  const sidebarHTML = state.activePara !== null ? renderSidebar() : '';
+  const sidebarOpen = state.activePara !== null;
+
+  return `
+  <div class="reader-wrap">
+    <header class="reader-header">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button id="btn-back" style="background:none;border:none;color:var(--ink-light);display:flex;padding:4px">${icons.back}</button>
+        <span style="color:var(--accent)">${icons.book}</span>
+        <span style="font-size:15px;font-weight:600;letter-spacing:1px">${esc(b.title)}</span>
+        <span style="font-size:12px;color:var(--ink-light)">第 ${pd.page + 1} / ${pd.total_pages} 页</span>
+      </div>
+    </header>
+    <div class="reader-body">
+      <div class="reader-main${sidebarOpen ? ' sidebar-open' : ''}" id="reader-main">
+        ${parasHTML}
+        <div class="pager">
+          <button class="page-btn" id="btn-prev" ${pd.page === 0 ? 'disabled' : ''}>${icons.chevL} 上一页</button>
+          <span style="font-size:13px;color:var(--ink-light);min-width:80px;text-align:center">${pd.page + 1} / ${pd.total_pages}</span>
+          <button class="page-btn" id="btn-next" ${pd.page >= pd.total_pages - 1 ? 'disabled' : ''}>下一页 ${icons.chevR}</button>
+        </div>
+      </div>
+      ${sidebarHTML}
+    </div>
+  </div>`;
+}
+
+function renderSidebar() {
+  const pd = state.pageData;
+  const para = pd.paragraphs[state.activePara];
+  if (!para) return '';
+
+  const notesHTML = para.annotations.length === 0
+    ? '<p style="font-size:13px;color:var(--ink-light);text-align:center;margin-top:32px;opacity:.5">还没有批注，写下你的想法吧</p>'
+    : para.annotations.map(n => {
+        const isUser = n.author === 'user';
+        const cls = isUser ? 'note note-user' : 'note note-claude';
+        const highlightHTML = n.highlight
+          ? `<div class="note-highlight ${isUser ? 'note-highlight-user' : 'note-highlight-claude'}">${esc(n.highlight.length > 60 ? n.highlight.slice(0, 60) + '…' : n.highlight)}</div>`
+          : '';
+        return `<div class="${cls}">
+          ${highlightHTML}
+          <div style="display:flex;justify-content:space-between;align-items:center;${n.content ? 'margin-bottom:6px' : ''}">
+            <span class="note-author">${isUser ? '我' : icons.sparkle + ' Claude'}</span>
+            <span class="note-time">${(n.created_at || '').slice(11, 16)}</span>
+          </div>
+          ${n.content ? `<p class="note-body">${esc(n.content)}</p>` : ''}
+        </div>`;
+      }).join('');
+
+  const loadingHTML = state.claudeLoading
+    ? `<div class="note note-claude" style="display:flex;align-items:center;gap:8px">
+        <span class="note-author">${icons.sparkle} Claude 正在读…</span>
+      </div>`
+    : '';
+
+  return `
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <span style="font-size:13px;font-weight:600">段落 #${para.index + 1} 的批注</span>
+      <button id="btn-close-sidebar" style="background:none;border:none;color:var(--ink-light);display:flex;padding:2px">${icons.x}</button>
+    </div>
+    <div class="sidebar-preview">${esc(para.content)}</div>
+    <div class="sidebar-notes">${notesHTML}${loadingHTML}</div>
+    <div class="sidebar-input">
+      <textarea class="note-textarea" id="note-input" rows="2" placeholder="写下你的批注…">${esc(state.inputText)}</textarea>
+      <div style="display:flex;gap:8px">
+        <button class="action-btn pink" id="btn-submit" ${!state.inputText.trim() ? 'disabled' : ''}>${icons.send} 写批注</button>
+        <button class="action-btn blue" id="btn-claude" ${state.claudeLoading ? 'disabled' : ''}>${icons.sparkle} Claude 来聊聊</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function bindReader() {
+  const btnBack = $('#btn-back');
+  if (btnBack) btnBack.onclick = () => { state.view = 'library'; state.currentBook = null; state.pageData = null; state.activePara = null; loadBooks().then(render); };
+
+  const btnPrev = $('#btn-prev');
+  const btnNext = $('#btn-next');
+  if (btnPrev) btnPrev.onclick = () => { if (state.page > 0) loadPage(state.currentBook.id, state.page - 1); };
+  if (btnNext) btnNext.onclick = () => { if (state.pageData && state.page < state.pageData.total_pages - 1) loadPage(state.currentBook.id, state.page + 1); };
+
+  $$('.para').forEach(el => {
+    el.onclick = () => {
+      const idx = +el.dataset.pidx;
+      state.activePara = state.activePara === idx ? null : idx;
+      state.inputText = '';
+      render();
+      // scroll sidebar notes to bottom
+      const notes = $('.sidebar-notes');
+      if (notes) notes.scrollTop = notes.scrollHeight;
+      const input = $('#note-input');
+      if (input) input.focus();
+    };
+  });
+
+  const btnClose = $('#btn-close-sidebar');
+  if (btnClose) btnClose.onclick = () => { state.activePara = null; render(); };
+
+  const noteInput = $('#note-input');
+  if (noteInput) {
+    noteInput.oninput = () => {
+      state.inputText = noteInput.value;
+      const btn = $('#btn-submit');
+      if (btn) btn.disabled = !state.inputText.trim();
+    };
+    noteInput.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAnnotation(); }
+    };
+  }
+
+  const btnSubmit = $('#btn-submit');
+  if (btnSubmit) btnSubmit.onclick = submitAnnotation;
+
+  const btnClaude = $('#btn-claude');
+  if (btnClaude) btnClaude.onclick = askClaude;
+
+  // scroll to top on new page
+  const main = $('#reader-main');
+  if (main) main.scrollTop = 0;
+}
+
+// ── Actions ──
+async function loadBooks() {
+  try { state.books = await api('/api/books'); } catch { state.books = []; }
+}
+
+async function loadPage(bookId, p) {
+  try {
+    const data = await api(`/api/books/${bookId}/page?page=${p}&per_page=${PER_PAGE}`);
+    state.pageData = data;
+    state.page = data.page;
+    state.activePara = null;
+    state.inputText = '';
+    render();
+    api(`/api/books/${bookId}/progress`, {
+      method: 'PUT', body: JSON.stringify({ current_page: data.page, paragraphs_per_page: PER_PAGE }),
+    }).catch(() => {});
+  } catch (e) { showToast('加载失败: ' + e.message, 'err'); }
+}
+
+async function submitAnnotation() {
+  if (!state.inputText.trim() || state.activePara === null || !state.pageData) return;
+  const para = state.pageData.paragraphs[state.activePara];
+  try {
+    await api(`/api/books/${state.currentBook.id}/annotations`, {
+      method: 'POST',
+      body: JSON.stringify({ paragraph_index: para.index, content: state.inputText.trim(), author: 'user' }),
+    });
+    state.inputText = '';
+    const savedPara = state.activePara;
+    await loadPage(state.currentBook.id, state.page);
+    state.activePara = savedPara;
+    render();
+    const notes = $('.sidebar-notes');
+    if (notes) notes.scrollTop = notes.scrollHeight;
+  } catch (e) { showToast('写入失败: ' + e.message, 'err'); }
+}
+
+async function askClaude() {
+  if (state.activePara === null || !state.pageData || state.claudeLoading) return;
+  const para = state.pageData.paragraphs[state.activePara];
+  const userNotes = para.annotations.filter(a => a.author === 'user').map(a => a.content).join('；');
+
+  state.claudeLoading = true;
+  render();
+
+  try {
+    const prompt = userNotes
+      ? `你是一位有深度的读书伙伴。正在和朋友一起读一本小说。以下是当前段落：\n\n「${para.content}」\n\n你的朋友对这段写了批注：「${userNotes}」\n\n请写一条简短的回应（2-4句话），可以回应朋友的看法，也可以分享你自己对这段文字的感受、文学分析或联想。语气亲切自然，像朋友聊天一样。用中文回复。`
+      : `你是一位有深度的读书伙伴。正在和朋友一起读一本小说。以下是当前段落：\n\n「${para.content}」\n\n请写一条简短的批注（2-4句话），分享你对这段文字的感受、文学分析或有趣的联想。语气亲切自然，像朋友聊天一样。用中文回复。`;
+
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-sonnet-4-20250514', max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const data = await resp.json();
+    const text = data.content?.map(b => b.text || '').join('') || '（沉思中…）';
+
+    await api(`/api/books/${state.currentBook.id}/annotations`, {
+      method: 'POST',
+      body: JSON.stringify({ paragraph_index: para.index, content: text, author: 'claude' }),
+    });
+  } catch {
+    showToast('Claude 暂时走神了，稍后再试', 'err');
+  }
+
+  state.claudeLoading = false;
+  const savedPara = state.activePara;
+  await loadPage(state.currentBook.id, state.page);
+  state.activePara = savedPara;
+  render();
+  const notes = $('.sidebar-notes');
+  if (notes) notes.scrollTop = notes.scrollHeight;
+}
+
+// ── keyboard nav ──
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (state.view !== 'reader' || !state.pageData) return;
+  if (e.key === 'ArrowLeft' && state.page > 0) loadPage(state.currentBook.id, state.page - 1);
+  if (e.key === 'ArrowRight' && state.page < state.pageData.total_pages - 1) loadPage(state.currentBook.id, state.page + 1);
+  if (e.key === 'Escape' && state.activePara !== null) { state.activePara = null; render(); }
+});
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── boot ──
+async function init() {
+  await loadBooks();
+  render();
+}
+init();
+</script>
+</body>
+</html>
